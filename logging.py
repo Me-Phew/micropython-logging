@@ -2,7 +2,7 @@
 # Minimalistic logging implementation for MicroPython.
 
 # ------------------------------------------------------------------------------
-#  Last modified 30.08.2025, 00:11, micropython-logging                        -
+#  Last modified 23.04.2026, 12:42, micropython-logging                        -
 # ------------------------------------------------------------------------------
 
 import _thread
@@ -330,6 +330,12 @@ class Logger:
             level (int): The new level to set.
         """
         self._level = level
+
+    def getLevel(self):
+        """
+        Returns the logging level for this logger.
+        """
+        return self._level
 
     def _scheduled_emit(self, record_tuple):
         """Processes and dispatches a log record to all relevant handlers.
