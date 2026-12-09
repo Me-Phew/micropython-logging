@@ -1,0 +1,40 @@
+[project]
+name = "micropython-logging"
+version = "0.1.0"
+description = "MicroPython logging module (tooling only)."
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "micropython-rp2-rpi-pico-stubs==1.29.0.post1",
+    "ruff==0.15.0",
+    "ty==1.3.0",
+]
+
+# Same ruleset as simple485-remastered-micro and puzzles-room-1: no UP/SIM/PTH/RUF, whose
+# fixes suggest CPython-only APIs (pathlib, contextlib) that MicroPython does not have.
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+# ruff skips dist/ by default; lint dist/logging.py too, as it is the copy other repos vendor.
+exclude = [".git", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# micropython (const, schedule) resolves to micropython-rp2-rpi_pico-stubs in the dev group.
+[tool.ty.analysis]
+# ty always resolves stdlib names to its bundled CPython typeshed, so MicroPython's own variants
+# cannot be checked: sys has no print_exception there, and utime's stub re-exports CPython time
+# (no ticks_ms, ticks_diff).
+replace-imports-with-any = ["sys", "utime"]
+
+[tool.ty.rules]
+# FileHandler opens its file lazily and writes only after _open_file() returned True, which ty
+# cannot follow; narrowing it would change code that runs on the Pico.
+missing-union-attribute = "ignore"
