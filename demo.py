@@ -42,7 +42,7 @@ logging.error("this is an error")
 logging.critical("this is critical")
 
 try:
-    1 / 0
+    1 / 0  # noqa: B018 - raises ZeroDivisionError on purpose, for logging.exception
 except Exception as e:
     logging.exception(e, "oops %s is an exception", "this")
 
@@ -70,7 +70,7 @@ logger.info("this message comes from a separate logger, note the name")
 
 # log to file
 #
-logging.basicConfig(filename="log.txt", filemode='w')
+logging.basicConfig(filename="log.txt", filemode="w")
 
 logging.critical("last message")
 
