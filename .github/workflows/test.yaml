@@ -29,3 +29,8 @@ jobs:
       # demo.py is left out: its `import logging` resolves to CPython's logging, not logging.py.
       - name: Typecheck
         run: uv run --frozen ty check logging.py dist/logging.py
+      - name: Test
+        run: |
+          for directory in . dist; do
+            docker run --rm -v "$PWD":/repo:ro -w /repo docker.io/micropython/unix:v1.29.0 tests/test_full_flash.py "$directory"
+          done

@@ -98,8 +98,9 @@ class FileHandler(Handler):
         return True
 
     def emit(self, record, record_str):
+        """Returns False if the record could not be written."""
         if not self._open_file():
-            return
+            return False
 
         try:
             bytes_written = self._file_pointer.write(record_str)
@@ -108,10 +109,14 @@ class FileHandler(Handler):
         except Exception as e:
             _handle_io_error(e, f"Error: Failed to write to log file: {self.filename}")
             self.close()
+            return False
+
+        return True
 
     def emit_exception(self, exception_obj):
+        """Returns False if the exception could not be written."""
         if not self._open_file():
-            return
+            return False
 
         try:
             sys.print_exception(exception_obj, self._file_pointer)
@@ -120,10 +125,17 @@ class FileHandler(Handler):
         except Exception as e:
             _handle_io_error(e, f"Error: Failed to write exception to log file: {self.filename}")
             self.close()
+            return False
+
+        return True
 
     def close(self):
         if self._file_pointer:
-            self._file_pointer.close()
+            try:
+                self._file_pointer.close()
+            except OSError as e:
+                # On a full flash closing fails too, as it writes what is still buffered.
+                _handle_io_error(e, f"Error: Failed to close log file: {self.filename}")
             self._file_pointer = None
         self._file_size = -1
 
@@ -155,14 +167,33 @@ class RotatingFileHandler(FileHandler):
                 except OSError:
                     pass
 
-    def emit(self, record, record_str):
-        if not self._open_file():
-            return
+    def _remove_backups(self):
+        """Makes room on a full flash. Returns False if there was nothing to remove."""
+        removed = False
+        for i in range(1, self.backup_count + 1):
+            try:
+                os.remove(f"{self.filename}.{i}")
+                removed = True
+            except OSError:
+                pass
 
-        if 0 < self.max_bytes <= self._file_size + len(record_str):
+        return removed
+
+    def emit(self, record, record_str):
+        if self._open_file() and 0 < self.max_bytes <= self._file_size + len(record_str):
             self.do_rollover()
 
-        super().emit(record, record_str)
+        if super().emit(record, record_str):
+            return True
+
+        # A log from before the size limit can fill the flash as a backup, and it would stay there for good.
+        return self._remove_backups() and super().emit(record, record_str)
+
+    def emit_exception(self, exception_obj):
+        if super().emit_exception(exception_obj):
+            return True
+
+        return self._remove_backups() and super().emit_exception(exception_obj)
 
 
 class Logger:
