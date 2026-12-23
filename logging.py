@@ -191,9 +191,12 @@ class FileHandler(Handler):
         Args:
             record (dict): A dictionary containing the log record's data (unused).
             record_str (str): The formatted log message string.
+
+        Returns:
+            bool: False if the record could not be written.
         """
         if not self._open_file():
-            return
+            return False
 
         try:
             bytes_written = self._file_pointer.write(record_str)
@@ -202,15 +205,21 @@ class FileHandler(Handler):
         except Exception as e:
             _handle_io_error(e, f"Error: Failed to write to log file: {self.filename}")
             self.close()
+            return False
+
+        return True
 
     def emit_exception(self, exception_obj):
         """Writes the exception and its traceback to the file.
 
         Args:
             exception_obj (Exception): The exception to log.
+
+        Returns:
+            bool: False if the exception could not be written.
         """
         if not self._open_file():
-            return
+            return False
 
         try:
             sys.print_exception(exception_obj, self._file_pointer)
@@ -221,11 +230,18 @@ class FileHandler(Handler):
         except Exception as e:
             _handle_io_error(e, f"Error: Failed to write exception to log file: {self.filename}")
             self.close()
+            return False
+
+        return True
 
     def close(self):
         """Closes the file stream if it is open."""
         if self._file_pointer:
-            self._file_pointer.close()
+            try:
+                self._file_pointer.close()
+            except OSError as e:
+                # On a full flash closing fails too, as it writes what is still buffered.
+                _handle_io_error(e, f"Error: Failed to close log file: {self.filename}")
             self._file_pointer = None
         # Invalidate the cached size.
         self._file_size = -1
@@ -282,26 +298,61 @@ class RotatingFileHandler(FileHandler):
                     # (e.g., log.3 doesn't exist). We can safely continue.
                     pass
 
+    def _remove_backups(self):
+        """Makes room on a full flash by deleting all the backups.
+
+        Returns:
+            bool: False if there was nothing to remove.
+        """
+        removed = False
+        for i in range(1, self.backup_count + 1):
+            try:
+                os.remove(f"{self.filename}.{i}")
+                removed = True
+            except OSError:
+                pass  # It's okay if it doesn't exist.
+
+        return removed
+
     def emit(self, record, record_str):
         """Emits a record, performing a rollover if the size limit is reached.
 
         If the current file size plus the new message size exceeds `max_bytes`,
-        a rollover is triggered before the new message is written.
+        a rollover is triggered before the new message is written. If the message
+        does not fit on the flash, the backups are deleted to make room for it.
 
         Args:
             record (dict): A dictionary containing the log record's data.
             record_str (str): The formatted log message string.
-        """
-        if not self._open_file():
-            return
 
-        if 0 < self.max_bytes <= self._file_size + len(record_str):
+        Returns:
+            bool: False if the record could not be written.
+        """
+        if self._open_file() and 0 < self.max_bytes <= self._file_size + len(record_str):
             # The scheduler ensures this runs in the main thread, so no lock is
             # needed here to protect against race conditions during rollover.
             self.do_rollover()
 
         # Call the parent class's emit to handle the actual file write.
-        super().emit(record, record_str)
+        if super().emit(record, record_str):
+            return True
+
+        # A log from before the size limit can fill the flash as a backup, and it would stay there for good.
+        return self._remove_backups() and super().emit(record, record_str)
+
+    def emit_exception(self, exception_obj):
+        """Writes the exception and its traceback, deleting the backups if it does not fit on the flash.
+
+        Args:
+            exception_obj (Exception): The exception to log.
+
+        Returns:
+            bool: False if the exception could not be written.
+        """
+        if super().emit_exception(exception_obj):
+            return True
+
+        return self._remove_backups() and super().emit_exception(exception_obj)
 
 
 # * -- Logger class - the core of the library --
